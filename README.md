@@ -136,3 +136,17 @@ MIT
 ## Acknowledgments
 
 This project is inspired by the hierarchical predictive processing framework in cognitive science and the efficient implementation approach of nanoGPT. 
+
+## Citations
+
+If you use FracLM in your research, please cite:
+
+```bibtex
+@software{fraclm2024,
+  author = {Dipankar Sarkar},
+  title = {FracLM: Hierarchical Lossy Codebook Model},
+  year = {2024},
+  url = {https://github.com/terraprompt/fraclm},
+  note = {A hierarchical predictive system using lossy codebooks for efficient pattern recognition and token prediction}
+}
+``` 
