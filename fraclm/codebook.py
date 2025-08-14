@@ -14,6 +14,8 @@ class CodebookEntry:
         self.recency = 1.0  # For LRU-based pruning
         self.layer = layer
         self.hash = self._compute_hash()
+        # Cache for pattern length to avoid repeated computation
+        self.pattern_length = len(pattern)
     
     def _compute_hash(self) -> str:
         """Compute a hash for this pattern."""
@@ -51,6 +53,8 @@ class Codebook:
         self.max_size = max_size
         self.entries: List[CodebookEntry] = []
         self.lookup_table: Dict[str, int] = {}  # Maps pattern hash to entry index
+        # Add length-based indexing for more efficient approximate matching
+        self.length_index: Dict[int, List[int]] = {}  # Maps pattern length to entry indices
     
     def add_entry(self, pattern: List[int]) -> int:
         """
@@ -73,6 +77,13 @@ class Codebook:
         idx = len(self.entries)
         self.entries.append(entry)
         self.lookup_table[pattern_hash] = idx
+        
+        # Update length index
+        pattern_length = entry.pattern_length
+        if pattern_length not in self.length_index:
+            self.length_index[pattern_length] = []
+        self.length_index[pattern_length].append(idx)
+        
         return idx
     
     def find_exact_match(self, pattern: List[int]) -> Optional[int]:
@@ -91,12 +102,27 @@ class Codebook:
         if exact_match is not None:
             return exact_match, 1.0
         
-        # Fall back to approximate matching
+        # Fall back to approximate matching using length index for efficiency
+        pattern_length = len(pattern)
         best_idx = -1
         best_similarity = 0.0
         
-        for idx, entry in enumerate(self.entries):
-            similarity = self._compute_similarity(pattern, entry.pattern)
+        # Check entries with similar lengths first
+        candidate_indices = []
+        for length in range(max(1, pattern_length - 2), pattern_length + 3):
+            if length in self.length_index:
+                candidate_indices.extend(self.length_index[length])
+        
+        # If no candidates found, use all entries
+        if not candidate_indices:
+            candidate_indices = range(len(self.entries))
+        
+        # Calculate similarities for candidates
+        for idx in candidate_indices:
+            if idx >= len(self.entries):  # Skip invalid indices
+                continue
+            entry = self.entries[idx]
+            similarity = self._compute_similarity_optimized(pattern, entry.pattern, entry.pattern_length)
             if similarity > best_similarity:
                 best_similarity = similarity
                 best_idx = idx
@@ -107,6 +133,36 @@ class Codebook:
         # If no good match, add a new entry
         new_idx = self.add_entry(pattern)
         return new_idx, 1.0
+    
+    def _compute_similarity_optimized(self, pattern1: List[int], pattern2: List[int], pattern2_length: int) -> float:
+        """
+        Compute similarity between two patterns with optimizations.
+        Returns a value between 0 (no similarity) and 1 (identical).
+        """
+        len1 = len(pattern1)
+        len2 = pattern2_length  # Use cached length
+        
+        # If lengths are very different, similarity is low
+        if abs(len1 - len2) > min(len1, len2) // 2:
+            return 0.0
+        
+        # For patterns of different lengths, use the shorter one
+        min_len = min(len1, len2)
+        matches = sum(1 for i in range(min_len) if pattern1[i] == pattern2[i])
+        
+        # Early exit if too few matches
+        if matches < min_len * 0.3:  # Less than 30% matches
+            return 0.0
+        
+        # Position-weighted similarity
+        weighted_matches = 0
+        for i in range(min_len):
+            if pattern1[i] == pattern2[i]:
+                # More recent matches are more important
+                weight = 1.0 - 0.5 * (min_len - i - 1) / min_len
+                weighted_matches += weight
+        
+        return weighted_matches / min_len
     
     def _compute_similarity(self, pattern1: List[int], pattern2: List[int]) -> float:
         """
@@ -145,10 +201,31 @@ class Codebook:
         
         # Remove the entry
         removed_entry = self.entries.pop(min_idx)
+        
         # Remove from lookup table
+        if removed_entry.hash in self.lookup_table:
+            del self.lookup_table[removed_entry.hash]
+        
+        # Update all indices in the lookup table
         self.lookup_table = {h: (i if i < min_idx else i-1) 
-                            for h, i in self.lookup_table.items() 
-                            if i != min_idx}
+                            for h, i in self.lookup_table.items()}
+        
+        # Update length index
+        pattern_length = removed_entry.pattern_length
+        if pattern_length in self.length_index:
+            # Remove the index from the list
+            if min_idx in self.length_index[pattern_length]:
+                self.length_index[pattern_length].remove(min_idx)
+            
+            # Update all indices in the list
+            self.length_index[pattern_length] = [
+                (idx if idx < min_idx else idx-1) 
+                for idx in self.length_index[pattern_length]
+            ]
+            
+            # Remove empty lists
+            if not self.length_index[pattern_length]:
+                del self.length_index[pattern_length]
     
     def update_transitions(self, from_idx: int, to_idx: int):
         """Update transition probabilities between entries."""

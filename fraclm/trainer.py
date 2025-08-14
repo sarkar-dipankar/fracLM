@@ -154,10 +154,31 @@ class CodebookTrainer:
         for idx in sorted(indices_to_remove, reverse=True):
             # Remove the entry
             removed_entry = codebook.entries.pop(idx)
-            # Update lookup table
+            
+            # Remove from lookup table
+            if removed_entry.hash in codebook.lookup_table:
+                del codebook.lookup_table[removed_entry.hash]
+            
+            # Update all indices in the lookup table
             codebook.lookup_table = {h: (i if i < idx else i-1) 
-                                   for h, i in codebook.lookup_table.items() 
-                                   if i != idx}
+                                   for h, i in codebook.lookup_table.items()}
+            
+            # Update length index
+            pattern_length = removed_entry.pattern_length
+            if pattern_length in codebook.length_index:
+                # Remove the index from the list
+                if idx in codebook.length_index[pattern_length]:
+                    codebook.length_index[pattern_length].remove(idx)
+                
+                # Update all indices in the list
+                codebook.length_index[pattern_length] = [
+                    (i if i < idx else i-1) 
+                    for i in codebook.length_index[pattern_length]
+                ]
+                
+                # Remove empty lists
+                if not codebook.length_index[pattern_length]:
+                    del codebook.length_index[pattern_length]
     
     def _merge_similar_entries(self, codebook):
         """Merge very similar entries in the codebook."""
@@ -183,11 +204,12 @@ class CodebookTrainer:
                 entry1, entry2 = codebook.entries[idx1], codebook.entries[idx2]
                 
                 # Skip if patterns have different lengths
-                if len(entry1.pattern) != len(entry2.pattern):
+                if entry1.pattern_length != entry2.pattern_length:
                     continue
                 
-                # Compute similarity
-                similarity = codebook._compute_similarity(entry1.pattern, entry2.pattern)
+                # Compute similarity using optimized method
+                similarity = codebook._compute_similarity_optimized(
+                    entry1.pattern, entry2.pattern, entry2.pattern_length)
                 
                 # If very similar, consider merging
                 if similarity > 0.9:
@@ -200,13 +222,20 @@ class CodebookTrainer:
         # Merge entries (from highest index to lowest to avoid shifting issues)
         pairs_to_merge.sort(reverse=True)
         
+        merged_count = 0
         for source_idx, target_idx in pairs_to_merge:
-            if source_idx >= len(codebook.entries) or target_idx >= len(codebook.entries):
+            # Adjust indices if previous merges have shifted them
+            adjusted_source_idx = source_idx - sum(1 for p in pairs_to_merge[:merged_count] if p[0] > source_idx)
+            adjusted_target_idx = target_idx - sum(1 for p in pairs_to_merge[:merged_count] if p[0] > target_idx)
+            
+            if (adjusted_source_idx >= len(codebook.entries) or 
+                adjusted_target_idx >= len(codebook.entries) or
+                adjusted_source_idx < 0 or adjusted_target_idx < 0):
                 continue  # Skip if indices are no longer valid
                 
             # Merge source into target
-            source_entry = codebook.entries[source_idx]
-            target_entry = codebook.entries[target_idx]
+            source_entry = codebook.entries[adjusted_source_idx]
+            target_entry = codebook.entries[adjusted_target_idx]
             
             # Update target frequency
             target_entry.frequency += source_entry.frequency
@@ -219,7 +248,7 @@ class CodebookTrainer:
                     target_entry.transitions[next_idx] = count
             
             # Remove source entry
-            codebook.entries.pop(source_idx)
+            codebook.entries.pop(adjusted_source_idx)
             
             # Update lookup table
             source_hash = source_entry.hash
@@ -227,8 +256,27 @@ class CodebookTrainer:
                 del codebook.lookup_table[source_hash]
                 
             # Update all indices in the lookup table
-            codebook.lookup_table = {h: (i if i < source_idx else i-1) 
+            codebook.lookup_table = {h: (i if i < adjusted_source_idx else i-1) 
                                    for h, i in codebook.lookup_table.items()}
+            
+            # Update length index
+            pattern_length = source_entry.pattern_length
+            if pattern_length in codebook.length_index:
+                # Remove the index from the list
+                if adjusted_source_idx in codebook.length_index[pattern_length]:
+                    codebook.length_index[pattern_length].remove(adjusted_source_idx)
+                
+                # Update all indices in the list
+                codebook.length_index[pattern_length] = [
+                    (i if i < adjusted_source_idx else i-1) 
+                    for i in codebook.length_index[pattern_length]
+                ]
+                
+                # Remove empty lists
+                if not codebook.length_index[pattern_length]:
+                    del codebook.length_index[pattern_length]
+            
+            merged_count += 1
     
     def evaluate(self, eval_data: List[int], max_tokens: int = 1000) -> Dict[str, Any]:
         """

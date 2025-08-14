@@ -100,8 +100,14 @@ def prepare_data(args):
     # Create tokenizer
     tokenizer = SimpleTokenizer(vocab_size=args.vocab_size)
     
-    # Fit tokenizer on text
-    tokenizer.fit([text])
+    # Fit tokenizer on text with a lower min_freq to capture more characters
+    tokenizer.fit([text], min_freq=1)
+    
+    # Debug: Print some info about the tokenizer
+    print(f"Tokenizer vocab size: {len(tokenizer.char_to_token)}")
+    print(f"Sample mappings: 'T' -> {tokenizer.char_to_token.get('T', 'NOT FOUND')}, "
+          f"'h' -> {tokenizer.char_to_token.get('h', 'NOT FOUND')}, "
+          f"'e' -> {tokenizer.char_to_token.get('e', 'NOT FOUND')}")
     
     # Create data processor
     processor = DataProcessor(tokenizer)
@@ -115,10 +121,14 @@ def prepare_data(args):
 
 def train_model(args, tokenizer, train_tokens, eval_tokens):
     """Train the model."""
-    # Create model
+    # Create model with better parameters similar to the synthetic data test
     model = HierarchicalCodebookModel(
         num_layers=args.num_layers,
-        vocab_size=tokenizer.vocab_size
+        vocab_size=tokenizer.vocab_size,
+        pattern_lengths=[5, 3, 2],  # Better for text data
+        context_sizes=[16, 8, 4],   # Smaller context sizes for our data
+        similarity_thresholds=[0.9, 0.8, 0.7],
+        codebook_sizes=[256, 128, 64]  # Reasonable codebook sizes
     )
     
     # Create trainer
@@ -232,11 +242,19 @@ def generate_text(model, tokenizer, seed_text, length, temperature=1.0):
         else:
             # Convert predictions to probabilities
             tokens, probs = zip(*predictions)
+            probs = np.array(probs)
             
             # Apply temperature
             if temperature != 1.0:
-                probs = np.array(probs) ** (1.0 / temperature)
-                probs = probs / np.sum(probs)
+                probs = probs ** (1.0 / temperature)
+            
+            # Normalize probabilities
+            probs_sum = np.sum(probs)
+            if probs_sum > 0:
+                probs = probs / probs_sum
+            else:
+                # If all probabilities are zero, use uniform distribution
+                probs = np.ones_like(probs) / len(probs)
             
             # Sample from distribution
             next_token = np.random.choice(tokens, p=probs)
