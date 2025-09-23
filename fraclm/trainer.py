@@ -3,9 +3,15 @@ from typing import List, Dict, Tuple, Optional, Any, Callable
 import time
 import os
 import json
+import copy
+import logging
 from tqdm import tqdm
 
 from .model import HierarchicalCodebookModel
+from .codebook import Codebook, CodebookEntry
+
+# Set up logging
+logger = logging.getLogger(__name__)
 
 class CodebookTrainer:
     """
@@ -136,49 +142,26 @@ class CodebookTrainer:
         # Only prune if the codebook is getting full
         if len(codebook.entries) < codebook.max_size * 0.9:
             return
-        
+
         # Calculate a threshold based on frequency and recency
         frequencies = [entry.frequency * entry.recency for entry in codebook.entries]
         if not frequencies:
             return
-            
+
         threshold = np.percentile(frequencies, 10)  # Remove bottom 10%
-        
+
         # Identify entries to remove
         indices_to_remove = []
         for idx, entry in enumerate(codebook.entries):
             if entry.frequency * entry.recency < threshold:
                 indices_to_remove.append(idx)
-        
-        # Remove entries (from highest index to lowest to avoid shifting issues)
+
+        if indices_to_remove:
+            logger.info(f"Pruning {len(indices_to_remove)} entries from codebook layer {codebook.layer}")
+
+        # Remove entries using the safe removal method
         for idx in sorted(indices_to_remove, reverse=True):
-            # Remove the entry
-            removed_entry = codebook.entries.pop(idx)
-            
-            # Remove from lookup table
-            if removed_entry.hash in codebook.lookup_table:
-                del codebook.lookup_table[removed_entry.hash]
-            
-            # Update all indices in the lookup table
-            codebook.lookup_table = {h: (i if i < idx else i-1) 
-                                   for h, i in codebook.lookup_table.items()}
-            
-            # Update length index
-            pattern_length = removed_entry.pattern_length
-            if pattern_length in codebook.length_index:
-                # Remove the index from the list
-                if idx in codebook.length_index[pattern_length]:
-                    codebook.length_index[pattern_length].remove(idx)
-                
-                # Update all indices in the list
-                codebook.length_index[pattern_length] = [
-                    (i if i < idx else i-1) 
-                    for i in codebook.length_index[pattern_length]
-                ]
-                
-                # Remove empty lists
-                if not codebook.length_index[pattern_length]:
-                    del codebook.length_index[pattern_length]
+            codebook._remove_entry_at_index(idx)
     
     def _merge_similar_entries(self, codebook):
         """Merge very similar entries in the codebook."""
@@ -189,14 +172,15 @@ class CodebookTrainer:
         # Find pairs of entries with high similarity
         pairs_to_merge = []
         
-        # This is an expensive operation, so we'll sample entries
+        # This is an expensive operation, so we'll sample entries more efficiently
         num_entries = len(codebook.entries)
-        sample_size = min(100, num_entries)
-        
+        sample_size = min(50, num_entries)  # Reduced sample size for better performance
+
         if sample_size < 2:
             return
-            
-        indices = np.random.choice(num_entries, sample_size, replace=False)
+
+        # Use random sampling with replacement to avoid potential issues
+        indices = np.random.choice(num_entries, sample_size, replace=True)
         
         for i in range(len(indices)):
             for j in range(i+1, len(indices)):
@@ -219,64 +203,37 @@ class CodebookTrainer:
                     else:
                         pairs_to_merge.append((idx1, idx2))  # Merge idx1 into idx2
         
-        # Merge entries (from highest index to lowest to avoid shifting issues)
-        pairs_to_merge.sort(reverse=True)
-        
-        merged_count = 0
+        if pairs_to_merge:
+            logger.info(f"Merging {len(pairs_to_merge)} pairs of similar entries in codebook layer {codebook.layer}")
+
+        # Sort pairs by source index in descending order to avoid index shifting issues
+        pairs_to_merge.sort(key=lambda x: x[0], reverse=True)
+
         for source_idx, target_idx in pairs_to_merge:
-            # Adjust indices if previous merges have shifted them
-            adjusted_source_idx = source_idx - sum(1 for p in pairs_to_merge[:merged_count] if p[0] > source_idx)
-            adjusted_target_idx = target_idx - sum(1 for p in pairs_to_merge[:merged_count] if p[0] > target_idx)
-            
-            if (adjusted_source_idx >= len(codebook.entries) or 
-                adjusted_target_idx >= len(codebook.entries) or
-                adjusted_source_idx < 0 or adjusted_target_idx < 0):
-                continue  # Skip if indices are no longer valid
-                
+            # Validate indices are still valid
+            if (source_idx >= len(codebook.entries) or
+                target_idx >= len(codebook.entries) or
+                source_idx < 0 or target_idx < 0 or
+                source_idx == target_idx):
+                logger.warning(f"Skipping invalid merge: source={source_idx}, target={target_idx}")
+                continue
+
             # Merge source into target
-            source_entry = codebook.entries[adjusted_source_idx]
-            target_entry = codebook.entries[adjusted_target_idx]
-            
+            source_entry = codebook.entries[source_idx]
+            target_entry = codebook.entries[target_idx]
+
             # Update target frequency
             target_entry.frequency += source_entry.frequency
-            
+
             # Merge transitions
             for next_idx, count in source_entry.transitions.items():
                 if next_idx in target_entry.transitions:
                     target_entry.transitions[next_idx] += count
                 else:
                     target_entry.transitions[next_idx] = count
-            
-            # Remove source entry
-            codebook.entries.pop(adjusted_source_idx)
-            
-            # Update lookup table
-            source_hash = source_entry.hash
-            if source_hash in codebook.lookup_table:
-                del codebook.lookup_table[source_hash]
-                
-            # Update all indices in the lookup table
-            codebook.lookup_table = {h: (i if i < adjusted_source_idx else i-1) 
-                                   for h, i in codebook.lookup_table.items()}
-            
-            # Update length index
-            pattern_length = source_entry.pattern_length
-            if pattern_length in codebook.length_index:
-                # Remove the index from the list
-                if adjusted_source_idx in codebook.length_index[pattern_length]:
-                    codebook.length_index[pattern_length].remove(adjusted_source_idx)
-                
-                # Update all indices in the list
-                codebook.length_index[pattern_length] = [
-                    (i if i < adjusted_source_idx else i-1) 
-                    for i in codebook.length_index[pattern_length]
-                ]
-                
-                # Remove empty lists
-                if not codebook.length_index[pattern_length]:
-                    del codebook.length_index[pattern_length]
-            
-            merged_count += 1
+
+            # Remove source entry using safe removal method
+            codebook._remove_entry_at_index(source_idx)
     
     def evaluate(self, eval_data: List[int], max_tokens: int = 1000) -> Dict[str, Any]:
         """
@@ -292,7 +249,7 @@ class CodebookTrainer:
         # Limit evaluation data size
         eval_data = eval_data[:max_tokens]
         
-        # Create a copy of the model for evaluation
+        # Create a proper deep copy of the model for evaluation
         # This ensures training state is not affected
         model_copy = HierarchicalCodebookModel(
             num_layers=self.model.num_layers,
@@ -300,10 +257,28 @@ class CodebookTrainer:
             pattern_lengths=self.model.pattern_lengths,
             similarity_thresholds=self.model.similarity_thresholds
         )
-        
-        # Copy codebooks (shallow copy is sufficient)
+
+        # Deep copy codebooks to avoid state corruption
         for layer in range(self.model.num_layers):
-            model_copy.codebooks[layer] = self.model.codebooks[layer]
+            original_codebook = self.model.codebooks[layer]
+            new_codebook = Codebook(layer, original_codebook.max_size)
+
+            # Copy all entries with deep copying
+            for entry in original_codebook.entries:
+                new_entry = CodebookEntry(entry.pattern.copy(), entry.layer)
+                new_entry.frequency = entry.frequency
+                new_entry.transitions = entry.transitions.copy()
+                new_entry.recency = entry.recency
+                new_codebook.entries.append(new_entry)
+                new_codebook.lookup_table[new_entry.hash] = len(new_codebook.entries) - 1
+
+                # Update length index
+                pattern_length = new_entry.pattern_length
+                if pattern_length not in new_codebook.length_index:
+                    new_codebook.length_index[pattern_length] = []
+                new_codebook.length_index[pattern_length].append(len(new_codebook.entries) - 1)
+
+            model_copy.codebooks[layer] = new_codebook
         
         # Metrics to track
         metrics = {

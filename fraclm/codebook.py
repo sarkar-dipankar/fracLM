@@ -2,6 +2,10 @@ import numpy as np
 from typing import List, Dict, Tuple, Optional, Deque
 from collections import deque
 import hashlib
+import logging
+
+# Set up logging
+logger = logging.getLogger(__name__)
 
 class CodebookEntry:
     """
@@ -18,9 +22,9 @@ class CodebookEntry:
         self.pattern_length = len(pattern)
     
     def _compute_hash(self) -> str:
-        """Compute a hash for this pattern."""
+        """Compute a hash for this pattern using SHA-256."""
         pattern_str = ','.join(map(str, self.pattern))
-        return hashlib.md5(pattern_str.encode()).hexdigest()
+        return hashlib.sha256(pattern_str.encode()).hexdigest()
     
     def update_frequency(self, increment: float = 1.0):
         """Update the frequency of this entry."""
@@ -55,6 +59,8 @@ class Codebook:
         self.lookup_table: Dict[str, int] = {}  # Maps pattern hash to entry index
         # Add length-based indexing for more efficient approximate matching
         self.length_index: Dict[int, List[int]] = {}  # Maps pattern length to entry indices
+        # Cache for hash computations to avoid repeated calculations
+        self._hash_cache: Dict[tuple, str] = {}
     
     def add_entry(self, pattern: List[int]) -> int:
         """
@@ -88,8 +94,19 @@ class Codebook:
     
     def find_exact_match(self, pattern: List[int]) -> Optional[int]:
         """Find an exact match for the pattern in the codebook."""
-        pattern_str = ','.join(map(str, pattern))
-        pattern_hash = hashlib.md5(pattern_str.encode()).hexdigest()
+        # Use tuple for faster hashing and caching
+        pattern_tuple = tuple(pattern)
+
+        # Check cache first
+        if pattern_tuple in self._hash_cache:
+            pattern_hash = self._hash_cache[pattern_tuple]
+        else:
+            pattern_str = ','.join(map(str, pattern))
+            pattern_hash = hashlib.sha256(pattern_str.encode()).hexdigest()
+            # Cache the result (limit cache size to prevent memory issues)
+            if len(self._hash_cache) < 10000:
+                self._hash_cache[pattern_tuple] = pattern_hash
+
         return self.lookup_table.get(pattern_hash)
     
     def find_best_match(self, pattern: List[int], threshold: float = 0.7) -> Tuple[int, float]:
@@ -120,6 +137,7 @@ class Codebook:
         # Calculate similarities for candidates
         for idx in candidate_indices:
             if idx >= len(self.entries):  # Skip invalid indices
+                logger.warning(f"Skipping invalid index {idx} in similarity calculation")
                 continue
             entry = self.entries[idx]
             similarity = self._compute_similarity_optimized(pattern, entry.pattern, entry.pattern_length)
@@ -195,37 +213,55 @@ class Codebook:
         # Simple strategy: remove entries with lowest frequency * recency
         if not self.entries:
             return
-        
+
         scores = [entry.frequency * entry.recency for entry in self.entries]
         min_idx = np.argmin(scores)
-        
-        # Remove the entry
-        removed_entry = self.entries.pop(min_idx)
-        
+
+        logger.debug(f"Pruning entry at index {min_idx} from codebook layer {self.layer}")
+
+        # Remove the entry safely
+        self._remove_entry_at_index(min_idx)
+
+    def _remove_entry_at_index(self, idx: int):
+        """Safely remove an entry at the given index and update all data structures."""
+        if idx < 0 or idx >= len(self.entries):
+            logger.warning(f"Invalid index {idx} for removal in codebook layer {self.layer}")
+            return
+
+        removed_entry = self.entries[idx]
+
         # Remove from lookup table
         if removed_entry.hash in self.lookup_table:
             del self.lookup_table[removed_entry.hash]
-        
-        # Update all indices in the lookup table
-        self.lookup_table = {h: (i if i < min_idx else i-1) 
-                            for h, i in self.lookup_table.items()}
-        
-        # Update length index
+
+        # Remove from length index
         pattern_length = removed_entry.pattern_length
         if pattern_length in self.length_index:
-            # Remove the index from the list
-            if min_idx in self.length_index[pattern_length]:
-                self.length_index[pattern_length].remove(min_idx)
-            
-            # Update all indices in the list
-            self.length_index[pattern_length] = [
-                (idx if idx < min_idx else idx-1) 
-                for idx in self.length_index[pattern_length]
-            ]
-            
-            # Remove empty lists
+            if idx in self.length_index[pattern_length]:
+                self.length_index[pattern_length].remove(idx)
             if not self.length_index[pattern_length]:
                 del self.length_index[pattern_length]
+
+        # Remove the entry from the list
+        self.entries.pop(idx)
+
+        # Rebuild lookup table and length index to avoid corruption
+        self._rebuild_indices()
+
+    def _rebuild_indices(self):
+        """Rebuild lookup table and length index from current entries."""
+        self.lookup_table.clear()
+        self.length_index.clear()
+
+        for idx, entry in enumerate(self.entries):
+            # Rebuild lookup table
+            self.lookup_table[entry.hash] = idx
+
+            # Rebuild length index
+            pattern_length = entry.pattern_length
+            if pattern_length not in self.length_index:
+                self.length_index[pattern_length] = []
+            self.length_index[pattern_length].append(idx)
     
     def update_transitions(self, from_idx: int, to_idx: int):
         """Update transition probabilities between entries."""

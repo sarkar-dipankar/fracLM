@@ -11,7 +11,15 @@ import os
 import time
 import numpy as np
 import matplotlib.pyplot as plt
+import logging
 from typing import List, Dict, Any
+
+# Set up logging
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+)
+logger = logging.getLogger(__name__)
 
 from fraclm import (
     HierarchicalCodebookModel,
@@ -103,11 +111,11 @@ def prepare_data(args):
     # Fit tokenizer on text with a lower min_freq to capture more characters
     tokenizer.fit([text], min_freq=1)
     
-    # Debug: Print some info about the tokenizer
-    print(f"Tokenizer vocab size: {len(tokenizer.char_to_token)}")
-    print(f"Sample mappings: 'T' -> {tokenizer.char_to_token.get('T', 'NOT FOUND')}, "
-          f"'h' -> {tokenizer.char_to_token.get('h', 'NOT FOUND')}, "
-          f"'e' -> {tokenizer.char_to_token.get('e', 'NOT FOUND')}")
+    # Log tokenizer information
+    logger.info(f"Tokenizer vocab size: {len(tokenizer.char_to_token)}")
+    logger.debug(f"Sample mappings: 'T' -> {tokenizer.char_to_token.get('T', 'NOT FOUND')}, "
+                 f"'h' -> {tokenizer.char_to_token.get('h', 'NOT FOUND')}, "
+                 f"'e' -> {tokenizer.char_to_token.get('e', 'NOT FOUND')}")
     
     # Create data processor
     processor = DataProcessor(tokenizer)
@@ -121,15 +129,34 @@ def prepare_data(args):
 
 def train_model(args, tokenizer, train_tokens, eval_tokens):
     """Train the model."""
-    # Create model with better parameters similar to the synthetic data test
-    model = HierarchicalCodebookModel(
-        num_layers=args.num_layers,
-        vocab_size=tokenizer.vocab_size,
-        pattern_lengths=[5, 3, 2],  # Better for text data
-        context_sizes=[16, 8, 4],   # Smaller context sizes for our data
-        similarity_thresholds=[0.9, 0.8, 0.7],
-        codebook_sizes=[256, 128, 64]  # Reasonable codebook sizes
-    )
+    # Create default parameters if not specified
+    num_layers = args.num_layers
+
+    # Generate reasonable defaults based on number of layers
+    pattern_lengths = [max(2, 8 - 2*i) for i in range(num_layers)]
+    context_sizes = [max(4, 32 // (2**i)) for i in range(num_layers)]
+    similarity_thresholds = [max(0.5, 0.9 - 0.1*i) for i in range(num_layers)]
+    codebook_sizes = [max(32, 512 // (2**i)) for i in range(num_layers)]
+
+    logger.info(f"Creating model with {num_layers} layers")
+    logger.info(f"Pattern lengths: {pattern_lengths}")
+    logger.info(f"Context sizes: {context_sizes}")
+    logger.info(f"Similarity thresholds: {similarity_thresholds}")
+    logger.info(f"Codebook sizes: {codebook_sizes}")
+
+    # Create model with computed parameters
+    try:
+        model = HierarchicalCodebookModel(
+            num_layers=num_layers,
+            vocab_size=tokenizer.vocab_size,
+            pattern_lengths=pattern_lengths,
+            context_sizes=context_sizes,
+            similarity_thresholds=similarity_thresholds,
+            codebook_sizes=codebook_sizes
+        )
+    except Exception as e:
+        logger.error(f"Error creating model: {e}")
+        raise
     
     # Create trainer
     trainer = CodebookTrainer(
@@ -301,12 +328,23 @@ def evaluate_model(model, tokenizer, eval_tokens):
 
 def main():
     """Main function."""
-    args = parse_args()
-    
-    # Create save directory
-    os.makedirs(args.save_dir, exist_ok=True)
-    
-    if args.mode == "train":
+    try:
+        args = parse_args()
+
+        # Validate arguments
+        if args.mode in ["generate", "evaluate"] and args.model_path and not os.path.exists(args.model_path):
+            logger.error(f"Model path does not exist: {args.model_path}")
+            return 1
+
+        # Create save directory
+        os.makedirs(args.save_dir, exist_ok=True)
+        logger.info(f"Using save directory: {args.save_dir}")
+    except Exception as e:
+        logger.error(f"Error in argument parsing or setup: {e}")
+        return 1
+
+    try:
+        if args.mode == "train":
         # Prepare data
         tokenizer, processor, train_tokens, eval_tokens = prepare_data(args)
         
@@ -328,8 +366,12 @@ def main():
         # Load model
         if args.model_path is None:
             args.model_path = os.path.join(args.save_dir, "final_model")
-        
-        model = HierarchicalCodebookModel.load(args.model_path)
+
+        try:
+            model = HierarchicalCodebookModel.load(args.model_path)
+        except Exception as e:
+            logger.error(f"Error loading model from {args.model_path}: {e}")
+            raise
         
         # Load tokenizer
         tokenizer_path = os.path.join(os.path.dirname(args.model_path), "tokenizer.json")
@@ -354,8 +396,12 @@ def main():
         # Load model
         if args.model_path is None:
             args.model_path = os.path.join(args.save_dir, "final_model")
-        
-        model = HierarchicalCodebookModel.load(args.model_path)
+
+        try:
+            model = HierarchicalCodebookModel.load(args.model_path)
+        except Exception as e:
+            logger.error(f"Error loading model from {args.model_path}: {e}")
+            raise
         
         # Load tokenizer
         tokenizer_path = os.path.join(os.path.dirname(args.model_path), "tokenizer.json")
@@ -367,8 +413,15 @@ def main():
         # Prepare evaluation data
         _, processor, _, eval_tokens = prepare_data(args)
         
-        # Evaluate model
-        evaluate_model(model, tokenizer, eval_tokens)
+            # Evaluate model
+            evaluate_model(model, tokenizer, eval_tokens)
+
+    except Exception as e:
+        logger.error(f"Error in main execution: {e}")
+        return 1
+
+    return 0
 
 if __name__ == "__main__":
-    main()
+    import sys
+    sys.exit(main())

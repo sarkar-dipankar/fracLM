@@ -4,22 +4,35 @@ from collections import defaultdict
 import time
 import json
 import os
+import logging
 
 from .codebook import Codebook, ContextWindow
+
+# Set up logging
+logger = logging.getLogger(__name__)
 
 class HierarchicalCodebookModel:
     """
     Hierarchical Lossy Codebook Model for sequence prediction.
     """
     def __init__(
-        self, 
-        num_layers: int = 3, 
+        self,
+        num_layers: int = 3,
         vocab_size: int = 256,
         codebook_sizes: Optional[List[int]] = None,
         context_sizes: Optional[List[int]] = None,
         pattern_lengths: Optional[List[int]] = None,
         similarity_thresholds: Optional[List[float]] = None
     ):
+        # Validate inputs
+        if num_layers <= 0:
+            raise ValueError(f"num_layers must be positive, got {num_layers}")
+        if vocab_size <= 0:
+            raise ValueError(f"vocab_size must be positive, got {vocab_size}")
+        if num_layers > 10:
+            logger.warning(f"Large number of layers ({num_layers}) may impact performance")
+        if vocab_size > 100000:
+            logger.warning(f"Large vocabulary size ({vocab_size}) may impact performance")
         self.num_layers = num_layers
         self.vocab_size = vocab_size
         
@@ -77,7 +90,20 @@ class HierarchicalCodebookModel:
         """
         Encode a single token through the hierarchy.
         Returns the indices at each layer.
+
+        Args:
+            token: Token to encode (must be in valid range)
+
+        Returns:
+            List of indices for each layer
+
+        Raises:
+            ValueError: If token is invalid
         """
+        if not isinstance(token, int):
+            raise TypeError(f"token must be an integer, got {type(token)}")
+        if not 0 <= token < self.vocab_size:
+            raise ValueError(f"token {token} out of vocabulary range [0, {self.vocab_size})")
         indices = []
         
         # Check if our last prediction was correct (for accuracy tracking)
@@ -102,16 +128,16 @@ class HierarchicalCodebookModel:
         # Get the pattern at the bottom layer (including the new token for next prediction)
         pattern = self.contexts[0].get_pattern(self.pattern_lengths[0])
         
-        # Debug print
-        print(f"Encoding token {token}, pattern: {pattern}")
+        # Log encoding details
+        logger.debug(f"Encoding token {token}, pattern: {pattern}")
         
         # Find the best match in the codebook
         idx, similarity = self.codebooks[0].find_best_match(
             pattern, threshold=self.similarity_thresholds[0]
         )
         
-        # Debug print
-        print(f"Matched entry {idx} with similarity {similarity}")
+        # Log matching details
+        logger.debug(f"Matched entry {idx} with similarity {similarity}")
         
         if similarity == 1.0:
             self.stats["exact_matches"][0] += 1
@@ -139,8 +165,8 @@ class HierarchicalCodebookModel:
                     if prev_idx is not None:
                         # Update transition from previous context to current context
                         self.codebooks[0].update_transitions(prev_idx, idx)
-                        # Debug print
-                        print(f"Updated transition from {prev_idx} to {idx}")
+                        # Log transition update
+                        logger.debug(f"Updated transition from {prev_idx} to {idx}")
         
         # Process higher layers
         for layer in range(1, self.num_layers):
@@ -180,7 +206,20 @@ class HierarchicalCodebookModel:
         """
         Encode a sequence of tokens.
         Returns a list of indices for each layer for each token.
+
+        Args:
+            tokens: List of tokens to encode
+
+        Returns:
+            List of indices for each token at each layer
+
+        Raises:
+            ValueError: If tokens list is invalid
         """
+        if not isinstance(tokens, list):
+            raise TypeError(f"tokens must be a list, got {type(tokens)}")
+        if not tokens:
+            raise ValueError("tokens list cannot be empty")
         all_indices = []
         for token in tokens:
             indices = self.encode_token(token)
@@ -194,38 +233,38 @@ class HierarchicalCodebookModel:
         """
         # Get the current pattern at the bottom layer
         pattern = self.contexts[0].get_pattern(self.pattern_lengths[0])
-        
-        # Debug print
-        print(f"Current pattern: {pattern}")
+
+        # Log current pattern
+        logger.debug(f"Current pattern: {pattern}")
         
         if not pattern:  # If we don't have enough context yet
-            print("No pattern available")
+            logger.debug("No pattern available")
             return []
         
         # Find the exact match in the codebook
         idx = self.codebooks[0].find_exact_match(pattern)
-        
-        # Debug print
-        print(f"Exact match index: {idx}")
+
+        # Log exact match result
+        logger.debug(f"Exact match index: {idx}")
         
         if idx is None:  # If no exact match
             # Find the best approximate match
             idx, _ = self.codebooks[0].find_best_match(
                 pattern, threshold=self.similarity_thresholds[0]
             )
-            # Debug print
-            print(f"Approximate match index: {idx}")
+            # Log approximate match result
+            logger.debug(f"Approximate match index: {idx}")
         
         # Check if the index is valid
         if idx < 0 or idx >= len(self.codebooks[0].entries):
-            print(f"Invalid index: {idx}")
+            logger.warning(f"Invalid index: {idx}")
             return []
         
         # Get predictions from the bottom layer (these are transitions to other codebook entries)
         predictions = self.codebooks[0].predict_next(idx)
-        
-        # Debug print
-        print(f"Codebook predictions: {predictions}")
+
+        # Log codebook predictions
+        logger.debug(f"Codebook predictions: {predictions}")
         
         # Convert codebook entry transitions to token predictions
         token_predictions = []
@@ -243,14 +282,14 @@ class HierarchicalCodebookModel:
                             # Our pattern is a prefix, so the next token is the next token in the entry
                             next_token = entry.pattern[len(pattern)]
                             token_predictions.append((next_token, prob))
-                            # Debug print
-                            print(f"Found prediction: token {next_token}, prob {prob}")
+                            # Log prediction found
+                            logger.debug(f"Found prediction: token {next_token}, prob {prob}")
         
         # Sort by probability
         token_predictions.sort(key=lambda x: x[1], reverse=True)
-        
-        # Debug print
-        print(f"Final token predictions: {token_predictions}")
+
+        # Log final predictions
+        logger.debug(f"Final token predictions: {token_predictions}")
         
         return token_predictions
     
@@ -290,7 +329,17 @@ class HierarchicalCodebookModel:
     
     def save(self, path: str):
         """Save the model to a directory."""
-        os.makedirs(path, exist_ok=True)
+        if not isinstance(path, str):
+            raise TypeError(f"path must be a string, got {type(path)}")
+        if not path.strip():
+            raise ValueError("path cannot be empty")
+
+        try:
+            os.makedirs(path, exist_ok=True)
+            logger.info(f"Saving model to {path}")
+        except Exception as e:
+            logger.error(f"Error creating directory {path}: {e}")
+            raise
     
         # Save configuration
         config = {
@@ -321,8 +370,24 @@ class HierarchicalCodebookModel:
     @classmethod
     def load(cls, path: str) -> 'HierarchicalCodebookModel':
         """Load a model from a directory."""
-        with open(os.path.join(path, "config.json"), "r") as f:
-            config = json.load(f)
+        if not isinstance(path, str):
+            raise TypeError(f"path must be a string, got {type(path)}")
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"Model directory not found: {path}")
+        if not os.path.isdir(path):
+            raise ValueError(f"Path is not a directory: {path}")
+
+        config_path = os.path.join(path, "config.json")
+        if not os.path.exists(config_path):
+            raise FileNotFoundError(f"Model config not found: {config_path}")
+
+        try:
+            with open(config_path, "r") as f:
+                config = json.load(f)
+            logger.info(f"Loading model from {path}")
+        except Exception as e:
+            logger.error(f"Error loading model config from {path}: {e}")
+            raise
     
         model = cls(
             num_layers=config["num_layers"],
