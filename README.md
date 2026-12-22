@@ -1,5 +1,7 @@
 # FracLM: Hierarchical Lossy Codebook Model
 
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
 A hierarchical predictive system using lossy codebooks to efficiently capture patterns at multiple levels of abstraction and predict upcoming tokens in a stream.
 
 ## Overview
@@ -129,9 +131,15 @@ next_token_probs = [(tokenizer.token_to_char.get(t, "<UNK>"), p) for t, p in pre
 print("Top 5 predictions:", next_token_probs)
 ```
 
+## Releasing
+
+1. Update `CHANGELOG.md`: move the `[Unreleased]` entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading.
+2. Tag the release commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+3. The Release workflow publishes a GitHub Release with that changelog section as its notes. It fails if the section is missing.
+
 ## License
 
-MIT
+[MIT](LICENSE)
 
 ## Acknowledgments
 
