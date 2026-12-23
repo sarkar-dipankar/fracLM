@@ -2,7 +2,7 @@
 name = "fraclm"
 version = "0.1.0"
 description = ""
-authors = ["Dipankar Sarkar <me@dipankar.name>"]
+authors = ["Dipankar Sarkar <25072+dipankar@users.noreply.github.com>"]
 readme = "README.md"
 
 [tool.poetry.dependencies]
