@@ -161,8 +161,10 @@ class DataProcessor:
     """
     Process and prepare data for training and evaluation.
     """
-    def __init__(self, tokenizer: SimpleTokenizer):
+    def __init__(self, tokenizer: SimpleTokenizer, rng: Optional[random.Random] = None):
         self.tokenizer = tokenizer
+        # Preserve the global-random behavior for callers that do not supply a generator.
+        self.rng = rng if rng is not None else random
     
     def prepare_data(
         self,
@@ -196,7 +198,7 @@ class DataProcessor:
         if shuffle:
             logger.debug("Shuffling text order")
             texts = texts.copy()  # Don't modify original list
-            random.shuffle(texts)
+            self.rng.shuffle(texts)
 
         # Encode all texts
         all_tokens = []

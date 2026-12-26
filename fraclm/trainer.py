@@ -24,7 +24,8 @@ class CodebookTrainer:
         eval_interval: int = 5000,
         save_interval: int = 10000,
         save_path: str = "./models",
-        verbose: bool = True
+        verbose: bool = True,
+        rng: Optional[np.random.Generator] = None
     ):
         self.model = model
         self.update_interval = update_interval
@@ -32,6 +33,8 @@ class CodebookTrainer:
         self.save_interval = save_interval
         self.save_path = save_path
         self.verbose = verbose
+        # Retain existing behavior for library callers without an explicit generator.
+        self.rng = rng if rng is not None else np.random
         
         # Training statistics
         self.train_stats = {
@@ -180,7 +183,7 @@ class CodebookTrainer:
             return
 
         # Use random sampling with replacement to avoid potential issues
-        indices = np.random.choice(num_entries, sample_size, replace=True)
+        indices = self.rng.choice(num_entries, sample_size, replace=True)
         
         for i in range(len(indices)):
             for j in range(i+1, len(indices)):

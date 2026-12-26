@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hierarchical lossy codebook model (`HierarchicalCodebookModel`) that encodes token streams at several levels of abstraction and predicts upcoming tokens.
 - Simple tokenizer, data loading, trainer and command-line entry point (`scripts/main.py`) with `train`, `generate` and `evaluate` modes.
 - Benchmarks, example demos and a test suite.
+- `--seed` option makes training runs reproducible (#7).
 - MIT `LICENSE` file for the licence the README already stated.
 
 ### Changed

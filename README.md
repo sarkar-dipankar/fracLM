@@ -61,6 +61,7 @@ python main.py --mode evaluate --model_path models/my_model/final_model
 - `--save_dir`: Directory to save models
 - `--num_layers`: Number of hierarchical layers
 - `--vocab_size`: Vocabulary size
+- `--seed`: Non-negative training RNG seed (default `0`). With the same input, settings and software versions, controls text shuffling and codebook maintenance independently of `--gen_seed`.
 - `--batch_size`: Batch size for training
 - `--num_epochs`: Number of training epochs
 - `--update_interval`: Interval for updating codebooks

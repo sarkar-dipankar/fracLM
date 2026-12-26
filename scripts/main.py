@@ -8,6 +8,7 @@ for sequence prediction, similar to the approach used in nanoGPT.
 
 import argparse
 import os
+import random
 import time
 import numpy as np
 import logging
@@ -43,6 +44,8 @@ def parse_args():
                         help="Vocabulary size")
 
     # Training arguments
+    parser.add_argument("--seed", type=int, default=0,
+                        help="Non-negative random seed for reproducible training (default: 0)")
     parser.add_argument("--batch_size", type=int, default=64,
                         help="Batch size for training")
     parser.add_argument("--num_epochs", type=int, default=1,
@@ -69,7 +72,10 @@ def parse_args():
     parser.add_argument("--model_path", type=str, default=None,
                         help="Path to load model (for generate/evaluate mode)")
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.seed < 0:
+        parser.error("--seed must be non-negative")
+    return args
 
 def prepare_data(args):
     """Prepare data for training and evaluation."""
@@ -130,7 +136,7 @@ def prepare_data(args):
                  f"'e' -> {tokenizer.char_to_token.get('e', 'NOT FOUND')}")
 
     # Create data processor
-    processor = DataProcessor(tokenizer)
+    processor = DataProcessor(tokenizer, rng=random.Random(args.seed))
 
     # Prepare data
     train_tokens, eval_tokens = processor.prepare_data(
@@ -177,7 +183,8 @@ def train_model(args, tokenizer, train_tokens, eval_tokens):
         eval_interval=args.eval_interval,
         save_interval=args.save_interval,
         save_path=args.save_dir,
-        verbose=True
+        verbose=True,
+        rng=np.random.default_rng(args.seed)
     )
 
     # Training progress visualization
