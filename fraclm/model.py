@@ -407,7 +407,10 @@ class HierarchicalCodebookModel:
                 idx = model.codebooks[layer].add_entry(entry_data["pattern"])
                 entry = model.codebooks[layer].entries[idx]
                 entry.frequency = entry_data["frequency"]
-                entry.transitions = entry_data["transitions"]
+                # JSON object keys are strings, but codebook indices are integers.
+                entry.transitions = {
+                    int(index): count for index, count in entry_data["transitions"].items()
+                }
                 entry.recency = entry_data["recency"]
     
         return model 

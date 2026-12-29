@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Debug prints replaced with configurable logging.
 - More reliable codebook index handling and evaluation that no longer shares state with the training model.
 
+### Fixed
+
+- `--mode evaluate` uses the saved tokenizer and reports missing input instead of creating a sample (#3).
+- Restore numeric transition indices when loading a saved model.
+
 ### Security
 
 - Pattern hashing uses SHA-256 instead of MD5.
