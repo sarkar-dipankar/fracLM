@@ -25,33 +25,55 @@ The architecture is inspired by the approach used in nanoGPT but focuses on expl
 
 ## Installation
 
-```bash
-# Clone the repository
-git clone https://github.com/terraprompt/fraclm.git
-cd fraclm
+Use Python 3.11 or newer (3.x). Clone the repository and enter its directory.
 
-# Install dependencies
+```bash
+git clone https://github.com/sarkar-dipankar/fracLM.git
+cd fracLM
+```
+
+Choose one installation method.
+
+- **pip** — activate a fresh virtual environment, then install the package in editable mode.
+
+```bash
 pip install -e .
 ```
+
+- **Poetry** — install the locked dependencies, including the development tools.
+
+```bash
+poetry install
+```
+
+If you use Poetry, prefix each command below with `poetry run` or activate the
+project environment first.
 
 ## Usage
 
 ### Training a Model
 
+Run the three examples in order from the repository root. Training creates a
+small sample if `data/input.txt` is missing. The next two commands use the
+saved model and tokenizer from this run.
+
 ```bash
-python main.py --mode train --data_path data/input.txt --save_dir models/my_model
+python scripts/main.py --mode train --data_path data/input.txt --save_dir models/my_model
 ```
 
 ### Generating Text
 
+The seed below ends with an eight-token window seen in the built-in sample.
+For a different input file, pick a phrase from your own training text.
+
 ```bash
-python main.py --mode generate --model_path models/my_model/final_model --gen_seed "The " --gen_length 100
+python scripts/main.py --mode generate --model_path models/my_model/final_model --gen_seed "The model" --gen_length 100
 ```
 
 ### Evaluating a Model
 
 ```bash
-python main.py --mode evaluate --model_path models/my_model/final_model
+python scripts/main.py --mode evaluate --model_path models/my_model/final_model
 ```
 
 ## Command Line Arguments
@@ -150,11 +172,11 @@ This project is inspired by the hierarchical predictive processing framework in 
 If you use FracLM in your research, please cite:
 
 ```bibtex
-@software{fraclm2024,
+@software{fraclm2025,
   author = {Dipankar Sarkar},
   title = {FracLM: Hierarchical Lossy Codebook Model},
-  year = {2024},
-  url = {https://github.com/terraprompt/fraclm},
+  year = {2025},
+  url = {https://github.com/sarkar-dipankar/fracLM},
   note = {A hierarchical predictive system using lossy codebooks for efficient pattern recognition and token prediction}
 }
-``` 
+```
