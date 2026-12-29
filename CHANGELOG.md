@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `--mode evaluate` uses the saved tokenizer and reports missing input instead of creating a sample (#3).
 - Restore numeric transition indices when loading a saved model.
+- Preserve transition targets after pruning and predict through full context windows.
 
 ### Security
 

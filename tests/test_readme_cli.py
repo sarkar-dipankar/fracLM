@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from fraclm import HierarchicalCodebookModel, SimpleTokenizer
+from fraclm.codebook import Codebook
 from scripts.main import main, prepare_data
 
 
@@ -71,3 +72,20 @@ def test_load_restores_integer_transition_indices(tmp_path):
 
     restored = HierarchicalCodebookModel.load(str(tmp_path))
     assert [entry.transitions for entry in restored.codebooks[0].entries] == original
+
+
+def test_prediction_continues_when_a_full_window_slides():
+    model = HierarchicalCodebookModel(num_layers=1, vocab_size=10, pattern_lengths=[2])
+    # The observed transition from [1, 2] to [2, 3] predicts 3.
+    model.encode_sequence([1, 2, 3, 1, 2])
+    assert model.predict_next() == [(3, 1.0)]
+
+
+def test_pruning_preserves_surviving_transition_targets():
+    book = Codebook(layer=0, max_size=4)
+    for token in [10, 11, 12, 13]:
+        book.add_entry([token])
+    for target in range(4):
+        book.entries[0].update_transition(target, increment=target + 1)
+    book._remove_entry_at_index(1)
+    assert book.entries[0].transitions == {0: 1, 1: 3, 2: 4}
