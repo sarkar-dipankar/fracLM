@@ -245,6 +245,15 @@ class Codebook:
         # Remove the entry from the list
         self.entries.pop(idx)
 
+        # Transition targets are positions in the same list. Drop edges to the
+        # removed entry and shift later destinations along with their entries.
+        for entry in self.entries:
+            entry.transitions = {
+                (target - 1 if target > idx else target): count
+                for target, count in entry.transitions.items()
+                if target != idx
+            }
+
         # Rebuild lookup table and length index to avoid corruption
         self._rebuild_indices()
 

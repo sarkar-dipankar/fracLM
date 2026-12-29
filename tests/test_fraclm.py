@@ -219,7 +219,7 @@ def test_model_on_text_data():
             probs = probs / np.sum(probs)
             
             # Sample from distribution
-            next_token = np.random.choice(tokens, p=probs)
+            next_token = int(np.random.choice(tokens, p=probs))
         
         # Add to generated tokens
         generated_tokens.append(next_token)

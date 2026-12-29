@@ -272,19 +272,14 @@ class HierarchicalCodebookModel:
             for pred_idx, prob in predictions:
                 if pred_idx < len(self.codebooks[0].entries):
                     entry = self.codebooks[0].entries[pred_idx]
-                    # For entries in the bottom layer, the pattern consists of actual tokens
-                    # If this entry's pattern extends our current pattern, 
-                    # the next token is the next token in this entry's pattern
-                    if len(entry.pattern) > len(pattern):
-                        # Look for our pattern in this entry's pattern
-                        # Our pattern should be a prefix of the entry's pattern
-                        if entry.pattern[:len(pattern)] == pattern:
-                            # Our pattern is a prefix, so the next token is the next token in the entry
-                            next_token = entry.pattern[len(pattern)]
-                            token_predictions.append((next_token, prob))
-                            # Log prediction found
-                            logger.debug(f"Found prediction: token {next_token}, prob {prob}")
-        
+                    # Until the window fills, the next entry extends the prefix.
+                    # A full window shifts one token, e.g. [1, 2] -> [2, 3].
+                    if len(entry.pattern) > len(pattern) and entry.pattern[:len(pattern)] == pattern:
+                        token_predictions.append((entry.pattern[len(pattern)], prob))
+                    elif (len(entry.pattern) == len(pattern) == self.pattern_lengths[0]
+                          and entry.pattern[:-1] == pattern[1:]):
+                        token_predictions.append((entry.pattern[-1], prob))
+
         # Sort by probability
         token_predictions.sort(key=lambda x: x[1], reverse=True)
 
@@ -407,7 +402,10 @@ class HierarchicalCodebookModel:
                 idx = model.codebooks[layer].add_entry(entry_data["pattern"])
                 entry = model.codebooks[layer].entries[idx]
                 entry.frequency = entry_data["frequency"]
-                entry.transitions = entry_data["transitions"]
+                # JSON object keys are strings, but codebook indices are integers.
+                entry.transitions = {
+                    int(index): count for index, count in entry_data["transitions"].items()
+                }
                 entry.recency = entry_data["recency"]
     
         return model 

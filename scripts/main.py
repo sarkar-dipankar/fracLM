@@ -71,8 +71,12 @@ def parse_args():
 
     return parser.parse_args()
 
-def prepare_data(args):
+def prepare_data(args, tokenizer=None):
     """Prepare data for training and evaluation."""
+    evaluating = getattr(args, "mode", "train") == "evaluate"
+    if evaluating and not os.path.isfile(args.data_path):
+        raise FileNotFoundError(f"Evaluation data file not found: {args.data_path}")
+
     try:
         # Create data directory if it doesn't exist
         data_dir = os.path.dirname(args.data_path)
@@ -83,7 +87,7 @@ def prepare_data(args):
         raise
 
     # Check if data file exists, if not, create a sample
-    if not os.path.exists(args.data_path):
+    if not evaluating and not os.path.exists(args.data_path):
         print(f"Data file {args.data_path} not found. Creating a sample...")
         sample_text = """
         The quick brown fox jumps over the lazy dog. This is a sample text for
@@ -117,11 +121,9 @@ def prepare_data(args):
         logger.error(f"Error loading data from {args.data_path}: {e}")
         raise
 
-    # Create tokenizer
-    tokenizer = SimpleTokenizer(vocab_size=args.vocab_size)
-
-    # Fit tokenizer on text with a lower min_freq to capture more characters
-    tokenizer.fit([text], min_freq=1)
+    if tokenizer is None:
+        tokenizer = SimpleTokenizer(vocab_size=args.vocab_size)
+        tokenizer.fit([text], min_freq=1)
 
     # Log tokenizer information
     logger.info(f"Tokenizer vocab size: {len(tokenizer.char_to_token)}")
@@ -319,7 +321,7 @@ def main():
             tokenizer = SimpleTokenizer.load(tokenizer_path)
 
             # Prepare evaluation data
-            _, processor, _, eval_tokens = prepare_data(args)
+            _, _, _, eval_tokens = prepare_data(args, tokenizer=tokenizer)
 
             # Evaluate model
             evaluate_model(model, tokenizer, eval_tokens)

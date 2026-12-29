@@ -16,8 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dropped unused `requests` and `beautifulsoup4` dependencies. Moved matplotlib to the dev group and added pytest there (#8).
 - Debug prints replaced with configurable logging.
 - More reliable codebook index handling and evaluation that no longer shares state with the training model.
+
+### Fixed
+
+- `--mode evaluate` uses the saved tokenizer and reports missing input instead of creating a sample (#3).
+- Restore numeric transition indices when loading a saved model.
+- Preserve transition targets after pruning and predict through full context windows.
+- README setup and usage commands match the repository layout (#6).
 
 ### Security
 
