@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dropped unused `requests` and `beautifulsoup4` dependencies. Moved matplotlib to the dev group and added pytest there (#8).
 - Debug prints replaced with configurable logging.
 - More reliable codebook index handling and evaluation that no longer shares state with the training model.
 
